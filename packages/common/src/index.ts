@@ -33,6 +33,8 @@ export * from './utils/variable-types.js';
 export * from './utils/bulk-outcomes.js';
 export * from './utils/file-repository.js';
 export * from './utils/version-compare.js';
+export * from './utils/random-password.js';
+export * from './utils/mini-markdown.js';
 export * from './types/flow-versions.js';
 export * from './utils/permission-overview.js';
 export * from './utils/permission-action.js';

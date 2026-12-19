@@ -42,6 +42,7 @@ model User {
   recoveryCodes  RecoveryCode[]
   trustedDevices TrustedDevice[]
   settings       UserSetting[]
+  userTemplates  UserTemplate[]
   telegramLink   TelegramLink?
 }
 
@@ -450,6 +451,28 @@ model ImportedTemplate {
   @@unique([templateId, version])
 }
 
+/// The instance-wide template library (#556): a flow or a music bot saved once and deployed on any server.
+/// Independent of the original and its server; only its creator or an admin replaces or deletes an entry.
+model UserTemplate {
+  id            Int      @id @default(autoincrement())
+  /// 'flow' | 'musicBot'
+  kind          String
+  name          String
+  description   String?
+  version       String
+  /// A flow: the template file as an export gives it (secrets emptied, server ids as inputs). A music bot: its settings,
+  /// avatar and autoplay station (JSON, never identity, passwords, default channel or playlists).
+  file          String
+  createdById   Int?
+  createdBy     User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  /// Kept for display when the account is gone.
+  createdByName String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([kind])
+}
+
 model BotVariable {
   id     Int     @id @default(autoincrement())
   flowId Int
@@ -668,6 +691,17 @@ model RadioStation {
   autoplayingBots MusicBot[]
 }
 
+// The shared station library (#553): own stations for every server connection, added to a server's
+// selection (RadioStation) as a copy. The built-in ones live in code, the hidden ones in AppSetting.
+model RadioLibraryStation {
+  id        Int      @id @default(autoincrement())
+  name      String
+  url       String   @unique
+  genre     String?
+  imageUrl  String?
+  createdAt DateTime @default(now())
+}
+
 // === Server Widget / Banner ===
 
 model Widget {
@@ -682,7 +716,21 @@ model Widget {
   showClients     Boolean        @default(true)
   hideEmptyChannels Boolean      @default(false)
   maxChannelDepth Int            @default(5)
-  createdAt       DateTime       @default(now())
+  // "simple" = the embed widget, "page" = the complete public server page (#555)
+  displayMode     String         @default("simple")
+  // Optional readable path /s/<publicPath> for the public page; lowercase a-z 0-9 -
+  publicPath      String?        @unique
+  // "all" or "selected": with "selected" only the cids in visibleChannels (JSON array) reach any public answer
+  channelVisibility String       @default("all")
+  visibleChannels String         @default("[]")
+  // Address put into join links; empty = the connection's host
+  publicAddress   String         @default("")
+  // Page sections (#555 stage 2): mini-Markdown text; faq = JSON array of { question, answer } in page order
+  rulesEnabled    Boolean        @default(false)
+  rules           String         @default("")
+  faqEnabled      Boolean        @default(false)
+  faq             String         @default("[]")
+  createdAt      DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 }
 
@@ -709,7 +757,7 @@ model StreamSession {
   peakViewers    Int       @default(0)
 }
 
-// === Chat Command Permissions (DomeNinchen/ts6forkmanager#184) ===
+// === Chat Command Permissions (DomeNinchen/ts6-orbit#184) ===
 // Restricts which TeamSpeak server groups may run a given "!command" in
 // bot chat (MusicBot today; the check itself is command-name-keyed and not
 // tied to MusicBot specifically, so other bot-triggered commands can reuse

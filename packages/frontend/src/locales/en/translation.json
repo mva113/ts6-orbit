@@ -448,6 +448,7 @@
       "disabled": "Bot disabled",
       "noDescription": "No description",
       "serverHash": "Server #{{id}}",
+      "serverBadge": "{{name}} · VS {{vs}}",
       "updated": "Updated {{time}}",
       "droppedHint": "In the last 24 hours this flow was already running its maximum number of concurrent executions; further triggers were not run.",
       "approvalPending": "Approval pending",
@@ -2454,7 +2455,7 @@
           "okLiveSession": "OK (over the running event session, without a new login).",
           "port": "Port",
           "virtualServer": "virtual server {{sid}}",
-          "reportTitle": "TS6 Manager connection diagnosis",
+          "reportTitle": "TS6 Orbit connection diagnosis",
           "reportTime": "Time",
           "reportVersion": "Frontend version",
           "status": {
@@ -2624,7 +2625,8 @@
             "secrets_manage": "Secrets for bot flows",
             "ranks_manage": "Rank system",
             "telegram_use": "Use the Telegram bot",
-            "bots_approve": "Approve flow actions"
+            "bots_approve": "Approve flow actions",
+            "widgets_manage": "Embed widgets and public server pages"
           }
         },
         "editUserTitle": "Edit User"
@@ -2795,7 +2797,7 @@
         "dangerZone": "Danger Zone",
         "idResetHint": "SQLite's id counters never go back down on their own, even after deleting everything - these wipe a table entirely (across every server, not just the one selected above) so its next entry starts back at #1.",
         "resetRadioIdsLabel": "Reset Radio Station IDs",
-        "resetRadioIdsHint": "Deletes every radio station on every server.",
+        "resetRadioIdsHint": "Deletes every radio station on every server. The shared station library stays.",
         "reset": "Reset",
         "resetBotIdsLabel": "Reset Music Bot IDs",
         "resetBotIdsHint": "Stops and deletes every music bot on every server.",
@@ -2812,8 +2814,8 @@
       },
       "restart": {
         "title": "Scheduled Restart",
-        "descriptionPart1": "Periodically restart ts6-manager's own containers to clear memory and ensure a clean runtime state. This does",
-        "descriptionPart2": "restart your TeamSpeak server — only ts6-manager itself. Pick at least one container below to enable it.",
+        "descriptionPart1": "Periodically restart TS6 Orbit's own containers to clear memory and ensure a clean runtime state. This does",
+        "descriptionPart2": "restart your TeamSpeak server — only TS6 Orbit itself. Pick at least one container below to enable it.",
         "restartBackendLabel": "Restart Backend",
         "restartBackendHint": "Bot connections, EventBridge, WebSocket state.",
         "restartSidecarLabel": "Restart Sidecar",
@@ -4076,6 +4078,7 @@
           "initial": "State at the update",
           "create": "Created",
           "import": "Imported",
+          "duplicate": "Duplicated",
           "save": "Saved",
           "restore": "Restored from"
         }
@@ -5065,7 +5068,9 @@
             "banned": "The bot is banned on this server.",
             "password": "The server password is wrong.",
             "serverFull": "The server is full.",
-            "permission": "The bot lacks a permission it needs to connect."
+            "permission": "The bot lacks a permission it needs to connect.",
+            "securityLevel": "The security level of the bot's identity is lower than the server requires. Raise it in the bot's settings, or import an identity with a higher level.",
+            "clones": "The bot's unique ID is already connected (for example by a TeamSpeak client using the same identity), and the server allows no further connection with it."
           },
           "denied": {
             "privateMessage": "The last private reply was refused: missing permission {{permission}}. The bot stays connected.",
@@ -5108,8 +5113,31 @@
         "remove": "Remove",
         "sizeHint": "PNG/JPEG/GIF/WebP (your TS server's own size limit applies - you'll see a warning if it rejects the file)"
       },
+      "templates": {
+        "button": "Templates",
+        "title": "Music bot templates",
+        "hint": "Bots saved for this whole instance, with their settings, avatar and autoplay station. Deploying creates a new bot with a new identity.",
+        "saveHint": "Saves the settings, the avatar and the autoplay station. The identity, passwords, default channel and playlists are not saved.",
+        "deployHint": "A new, independent bot from \"{{name}}\": new identity, joins the server's default channel, not started on boot. Passwords are set afterwards if the server needs them.",
+        "deployed": "Music bot \"{{name}}\" created from the template",
+        "deployFailed": "Could not deploy the template",
+        "empty": "No templates yet. Save a bot with the bookmark button on its card.",
+        "confirmDelete": "Delete the template \"{{name}}\" from the library? Bots deployed from it stay."
+      },
       "botsTab": {
         "newBot": "New Bot",
+        "duplicate": {
+          "button": "Duplicate",
+          "title": "Duplicate music bot",
+          "hint": "Makes an independent copy with the same settings and avatar. The copy gets its own new identity, does not start on its own and has no playlists.",
+          "copyName": "{{name}} (Copy)",
+          "otherVirtualServer": "On another virtual server the default channel is not copied: the copy joins the server's default channel until you set one.",
+          "otherConnection": "On another connection the server and channel passwords are not copied: set them on the copy if the target needs them.",
+          "working": "Creating the new identity can take up to half a minute.",
+          "submit": "Duplicate",
+          "done": "Music bot duplicated: {{name}}",
+          "failed": "Duplicating failed"
+        },
         "noBotsYetTitle": "No music bots yet",
         "noBotsYetDescription": "Create your first voice bot to play music on your TeamSpeak server.",
         "selectServerError": "Please select a server",
@@ -5127,10 +5155,40 @@
         "voicePortLabel": "Voice Port",
         "nicknameLabel": "Nickname",
         "uidLabel": "Unique ID (UID)",
-        "uidHint": "The ID TeamSpeak knows this bot by - use it for server group assignments, permissions or ban exceptions. It never changes for this bot.",
+        "uidHint": "The ID TeamSpeak knows this bot by - use it for server group assignments, permissions or ban exceptions. It only changes when you replace the identity.",
         "uidMissing": "This bot has no stored identity, so it connects with a new random one each time and there is no fixed ID to show.",
         "uidCopied": "Unique ID copied",
         "uidCopyFailed": "Could not copy - the browser only allows this on https or on localhost",
+        "identity": {
+          "importLabel": "Identity (optional)",
+          "createHint": "Leave empty and the bot gets a new identity of its own.",
+          "importHint": "To use an existing TeamSpeak identity, load its export (.ini) or paste its identity value. The TeamSpeak 6 client cannot export identities yet; the export of the TeamSpeak 3 client works. The private key is stored encrypted and never shown again.",
+          "placeholder": "identity=\"123V...\" or the whole .ini file",
+          "chooseFile": "Load .ini file",
+          "fileTooLarge": "This file is too large for a TeamSpeak identity.",
+          "invalid": "This is not a readable TeamSpeak identity. Use the identity export (.ini) or its identity value (\"<number>V<key>\"). Nothing was saved.",
+          "securityLevel": "Security level",
+          "replaceLabel": "Replace identity",
+          "replaceButton": "Replace identity",
+          "replaceTitle": "Replace this bot's identity?",
+          "replaceWarning": "The bot gets the unique ID of the new identity. Server groups and permissions given to the old unique ID do not apply to the new one, and TS6 Orbit moves none of them over - assign them to the new unique ID yourself. The bot uses the new identity from its next connect on.",
+          "replaceConfirm": "Replace",
+          "replaced": "Identity replaced. New unique ID: {{uid}}",
+          "replaceFailed": "Could not replace the identity.",
+          "clonesHint": "If a TeamSpeak client is connected with the same identity at the same time, the server may refuse the bot (permission i_client_max_clones_uid).",
+          "raiseTitle": "Raise security level",
+          "raiseHint": "Some servers require a higher security level. Raising it keeps the unique ID; each level takes about twice as long as the one before, on one CPU core: around an hour for 30, several hours for 32 to 34, about two days for 36 (the highest here: {{max}}). Every level reached is saved at once and used from the bot's next connect on. Only one bot is raised at a time.",
+          "start": "Start",
+          "stop": "Cancel",
+          "running": "Raising: level {{level}} of {{target}}, running for {{elapsed}}.",
+          "busyOther": "The security level of another bot is being raised. Only one runs at a time.",
+          "startFailed": "Could not start raising the security level.",
+          "outcome": {
+            "reached": "Target level reached.",
+            "cancelled": "Cancelled. The level reached so far is kept.",
+            "failed": "Raising the security level stopped with an error; the backend log has the details. The level reached so far is kept."
+          }
+        },
         "serverPasswordLabel": "Server Password",
         "defaultChannelLabel": "Default Channel",
         "defaultChannelPlaceholder": "Channel name or ID (optional)",
@@ -5243,6 +5301,7 @@
         "addToStreamQueueFailed": "Failed to add to stream queue",
         "uploadedFile": "Uploaded: {{name}}",
         "uploadFileFailed": "Failed to upload: {{name}}",
+        "uploadFileTooLarge": "{{name}} is larger than the upload limit of {{limit}} MB.",
         "youtubeSearchFailed": "YouTube search failed",
         "downloadStarted": "Download started",
         "downloadFailed": "Download failed",
@@ -5276,11 +5335,11 @@
       "radioTab": {
         "selectServerTitle": "Select a server",
         "selectServerDescription": "Choose a server to manage radio stations.",
-        "presets": "Presets",
+        "presets": "Station library",
         "addStation": "Add Station",
         "startBotToPlayHint": "Start a music bot first to play radio stations.",
         "noStationsTitle": "No radio stations",
-        "noStationsDescription": "Add stations manually or from presets to start streaming.",
+        "noStationsDescription": "Add stations manually or from the station library to start streaming.",
         "selectRunningBotFirst": "Select a running bot first",
         "playingRadio": "Playing radio",
         "playRadioFailed": "Failed to play radio",
@@ -5295,12 +5354,23 @@
         "genreLabel": "Genre (optional)",
         "genrePlaceholder": "Pop, Rock, Electronic...",
         "stationNamePlaceholder": "Station name",
-        "presetsTitle": "Radio Presets",
-        "presetsDescription": "Add popular radio stations with one click.",
+        "presetsTitle": "Station library",
+        "presetsDescription": "Built-in and own stations, shared by every server connection. Add puts a station on this server.",
         "noPresetsAvailable": "No presets available.",
         "deleteStationTitle": "Delete Radio Station?",
         "deleteStationDescription": "This will remove this station from your list.",
-        "stationRemoved": "Station removed"
+        "stationRemoved": "Station removed",
+        "ownStation": "Own",
+        "onThisServer": "Added",
+        "hidePreset": "Hide for everyone",
+        "showPreset": "Show",
+        "hiddenPresets": "Hidden built-in stations ({{count}})",
+        "newLibraryStation": "New station",
+        "libraryStationDescription": "An own station in the shared library, for every server connection. Stations already added to a server stay as they are.",
+        "editLibraryStationTitle": "Edit library station",
+        "libraryUrlTaken": "A station with this URL is already in the library",
+        "deleteLibraryStationTitle": "Delete station from the library?",
+        "deleteLibraryStationDescription": "Servers that already added it keep their copy."
       },
       "videoTab": {
         "noBotsTitle": "No bots available",
@@ -5560,6 +5630,25 @@
       }
     },
     "flowTemplates": {
+      "duplicate": {
+        "button": "Duplicate",
+        "title": "Duplicate \"{{name}}\"",
+        "hint": "Creates an independent copy with its subflows. The original stays unchanged.",
+        "copyName": "{{name}} (Copy)",
+        "connection": "Connection",
+        "virtualServer": "Virtual server",
+        "sameServerOnly": "The copy is created on the same virtual server. Only an admin can copy to another virtual server.",
+        "sameServer": "Same virtual server: channels and groups are kept.",
+        "otherServer": "Another virtual server: pick the matching channels and groups there.",
+        "objects": "Channels, groups and music bots",
+        "disabledNote": "The copy starts switched off. Subflows are always copied as new subflows. Version history and runs are not copied.",
+        "submit": "Duplicate",
+        "done": "\"{{name}}\" was created (switched off).",
+        "failed": "Duplicating failed",
+        "missingGlobals": "Global variables not on the target virtual server yet: {{names}}. The flow creates them on its first write, or add them on the Global variables card.",
+        "warningsTitle": "These places may still hold channels or groups of the original server and were not mapped:",
+        "open": "Open flow"
+      },
       "import": "Import",
       "importTitle": "Import flow template",
       "importHint": "Loads a template file (.ts6flow.json) and creates a new flow from it on the selected server.",
@@ -5768,7 +5857,7 @@
       "online": "ONLINE",
       "userCount": "{{count}} / {{max}} users",
       "uptime": "{{uptime}} uptime",
-      "footer": "TS6 WebUI Widget"
+      "footer": "TS6 Orbit Widget"
     },
     "widgetManager": {
       "title": {
@@ -5796,7 +5885,80 @@
       "svgLabel": "SVG (scalable, best quality):",
       "pngLabel": "PNG (for forums / signatures):",
       "htmlImgLabel": "HTML img tag:",
-      "bbcodeLabel": "Forum BBCode (uses PNG):"
+      "bbcodeLabel": "Forum BBCode (uses PNG):",
+      "displayMode": "Display",
+      "displayModes": {
+        "simple": "Simple widget",
+        "page": "Public server page"
+      },
+      "displayModeHints": {
+        "simple": "The compact widget for embedding on other sites.",
+        "page": "A complete public page with navigation, the full channel tree and join links per channel."
+      },
+      "publicPath": "Readable path (optional)",
+      "publicPathPlaceholder": "my-server",
+      "publicPathHint": "3-40 characters: a-z, 0-9 and \"-\". The token link always works as well.",
+      "publicAddress": "Public address for join links (optional)",
+      "publicAddressHint": "The host name or IP address visitors connect to. Empty = the address of the server connection.",
+      "channelVisibility": "Visible channels",
+      "visibility": {
+        "all": "All channels",
+        "selected": "Selected channels"
+      },
+      "visibilityHint": "Only ticked channels and their users appear anywhere in public, the images included. Channels created later stay hidden until you tick them.",
+      "channelsLoadFailed": "The channel list could not be loaded.",
+      "selectAllChannels": "Select all",
+      "selectNoChannels": "Select none",
+      "channelsSelected": "{{count}} of {{total}} selected",
+      "errors": {
+        "pathTaken": "Another widget already uses this path.",
+        "pathInvalid": "The path may only use a-z, 0-9 and \"-\" (3-40 characters, not starting or ending with \"-\").",
+        "addressInvalid": "Enter a host name or IP address only (no port, no \"ts3server://\").",
+        "saveFailed": "The widget could not be saved.",
+        "sectionsInvalid": "The rules or the FAQ could not be saved: check the lengths and that every entry has a question and an answer.",
+        "faqIncomplete": "Every FAQ entry needs a question and an answer."
+      },
+      "pageLinks": "Links to the public page",
+      "pageLinksHint": "Put a domain, HTTPS and your reverse proxy in front of the manager to publish it.",
+      "sections": {
+        "title": "Rules and FAQ",
+        "hint": "Extra sections of the public page. A section that is switched off or empty does not appear in the page's navigation.",
+        "rulesEnabled": "Show rules",
+        "rules": "Rules",
+        "faqEnabled": "Show FAQ",
+        "answer": "Answer",
+        "faqEntry": "Entry {{n}}",
+        "questionPlaceholder": "Question",
+        "addEntry": "Add question",
+        "removeEntry": "Remove {{name}}",
+        "moveEarlier": "Move {{name}} up",
+        "moveLater": "Move {{name}} down",
+        "dragHandle": "Move {{name}}",
+        "write": "Write",
+        "preview": "Preview",
+        "previewEmpty": "Nothing to show yet.",
+        "format": {
+          "label": "Formatting for {{field}}",
+          "heading": "Heading",
+          "bold": "Bold",
+          "italic": "Italic",
+          "list": "Bulleted list",
+          "ordered": "Numbered list",
+          "link": "Link (http or https only)",
+          "sample": {
+            "bold": "bold text",
+            "italic": "italic text",
+            "link": "link text"
+          }
+        },
+        "dnd": {
+          "instructions": "Press space or enter to pick up the question. Move it with the arrow keys, drop it with space or enter, cancel with escape.",
+          "start": "Picked up {{name}}.",
+          "over": "{{name}} is now at {{target}}.",
+          "end": "{{name}} dropped in the place of {{target}}.",
+          "cancel": "Moving cancelled, {{name}} stays where it was."
+        }
+      }
     },
     "videoPlayer": {
       "failedToConnect": "Failed to connect",
@@ -5843,6 +6005,31 @@
       "noViewers": "No viewers connected",
       "clientHash": "Client #{{id}}",
       "kick": "Kick"
+    },
+    "flowLibrary": {
+      "tab": "My templates",
+      "builtInTab": "Built-in",
+      "hint": "Templates saved for this whole instance. They stay when the original flow or its server is removed.",
+      "empty": "No templates yet. Save a flow with the bookmark button in the flow list.",
+      "byOn": "by {{name}}, {{date}}",
+      "unknownUser": "deleted user",
+      "deploy": "Deploy",
+      "deployTitle": "Deploy template",
+      "deployAdminOnly": "Only an admin deploys a template, like an import.",
+      "takeFile": "Add file",
+      "saveTitle": "Save as template",
+      "saveHint": "Saves the flow and its subflows in the template library. Secrets are emptied, channels and groups are picked again on deploy.",
+      "saveAs": "Save as",
+      "saveNew": "New template",
+      "replace": "Replace \"{{name}}\" (v{{version}})",
+      "save": "Save",
+      "saved": "Template \"{{name}}\" saved (v{{version}})",
+      "saveFailed": "Could not save the template",
+      "deleteTitle": "Delete template",
+      "confirmDelete": "Delete the template \"{{name}}\" from the library? Flows deployed from it stay.",
+      "deleted": "Template deleted",
+      "deleteFailed": "Could not delete the template",
+      "loadFailed": "Could not load the template"
     },
     "templateGallery": {
       "title": "Flow Templates",
@@ -6245,6 +6432,31 @@
       "bannerMode0": "Don't adjust",
       "bannerMode1": "Adjust, ignore aspect ratio",
       "bannerMode2": "Adjust, keep aspect ratio"
+    },
+    "publicPage": {
+      "nav": {
+        "label": "Page sections",
+        "channels": "Channels",
+        "rules": "Rules",
+        "faq": "FAQ"
+      },
+      "status": {
+        "online": "Online",
+        "away": "Away",
+        "muted": "Muted"
+      },
+      "passwordChannel": "Password-protected: join it from TeamSpeak",
+      "joinChannel": "Join \"{{name}}\" in TeamSpeak",
+      "channelsTitle": "Channels",
+      "faqTitle": "Frequently asked questions",
+      "treeHint": "Click a channel to join it in TeamSpeak. Point at or tap a user to see their card.",
+      "noChannels": "No channels to show.",
+      "address": "Address",
+      "online": "Online",
+      "onlineCount": "{{count}} / {{max}}",
+      "joinServer": "Join server",
+      "alreadyConnected": "Already connected to this server? Then switch the channel in TeamSpeak itself - TeamSpeak ignores links to a server it is connected to.",
+      "footer": "TS6 Orbit public page"
     }
   },
   "data": {
@@ -6678,10 +6890,20 @@
         },
         "antiVpn": {
           "name": "Anti-VPN",
-          "description": "Checks connecting clients against a VPN detection API and kicks/bans VPN users.",
+          "description": "Checks connecting clients against a VPN detection API and kicks/bans VPN users. Sends every client's IP address to the chosen provider – check that this fits your privacy obligations (wiki: Privacy and Hosting).",
           "fields": {
+            "provider": {
+              "label": "Provider",
+              "custom": "Custom provider"
+            },
+            "apiSecret": {
+              "label": "Secret holding the API key (optional; create it on the Secrets card, allow the provider's host)"
+            },
             "apiUrl": {
-              "label": "API URL (use {{ip}} placeholder)"
+              "label": "API URL (use the {{ip}} placeholder, a key as {{secret.name}})"
+            },
+            "condition": {
+              "label": "Condition for VPN (answer under temp.vpn)"
             },
             "action": {
               "label": "Action for VPN",

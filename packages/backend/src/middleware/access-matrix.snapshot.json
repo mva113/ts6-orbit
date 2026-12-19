@@ -3071,21 +3071,6 @@
     "moderator": "403",
     "moderator (no grant)": "403"
   },
-  "GET /api/servers/:configId/radio-stations/presets": {
-    "portal": "401",
-    "admin": "ok",
-    "admin (no grant)": "ok",
-    "viewer": "403",
-    "viewer (no grant)": "403",
-    "bot-operator": "ok",
-    "bot-operator (no grant)": "403",
-    "music-operator": "ok",
-    "music-operator (no grant)": "403",
-    "server-admin": "ok",
-    "server-admin (no grant)": "403",
-    "moderator": "403",
-    "moderator (no grant)": "403"
-  },
   "GET /api/servers/:configId/radio-stations": {
     "portal": "401",
     "admin": "ok",
@@ -3299,6 +3284,15 @@
     "server-admin": "403",
     "moderator": "403"
   },
+  "POST /api/bots/:botId/duplicate": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "403",
+    "server-admin": "403",
+    "moderator": "403"
+  },
   "POST /api/bots/import/preview": {
     "portal": "401",
     "admin": "ok",
@@ -3318,6 +3312,51 @@
     "moderator": "403"
   },
   "POST /api/bots/:botId/test": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "403",
+    "server-admin": "403",
+    "moderator": "403"
+  },
+  "GET /api/user-templates/flows": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "403",
+    "server-admin": "403",
+    "moderator": "403"
+  },
+  "GET /api/user-templates/flows/:id": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "403",
+    "server-admin": "403",
+    "moderator": "403"
+  },
+  "POST /api/user-templates/flows": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "403",
+    "server-admin": "403",
+    "moderator": "403"
+  },
+  "POST /api/user-templates/flows/file": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "403",
+    "music-operator": "403",
+    "server-admin": "403",
+    "moderator": "403"
+  },
+  "DELETE /api/user-templates/flows/:id": {
     "portal": "401",
     "admin": "ok",
     "viewer": "403",
@@ -3470,6 +3509,42 @@
     "server-admin": "ok",
     "moderator": "403"
   },
+  "GET /api/music-bots/templates": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "ok",
+    "server-admin": "ok",
+    "moderator": "403"
+  },
+  "POST /api/music-bots/templates": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "ok",
+    "server-admin": "ok",
+    "moderator": "403"
+  },
+  "POST /api/music-bots/templates/:templateId/deploy": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "ok",
+    "server-admin": "ok",
+    "moderator": "403"
+  },
+  "DELETE /api/music-bots/templates/:templateId": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "ok",
+    "server-admin": "ok",
+    "moderator": "403"
+  },
   "GET /api/music-bots/:id": {
     "portal": "401",
     "admin": "ok",
@@ -3488,7 +3563,52 @@
     "server-admin": "ok",
     "moderator": "403"
   },
+  "POST /api/music-bots/:id/duplicate": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "ok",
+    "server-admin": "ok",
+    "moderator": "403"
+  },
   "PUT /api/music-bots/:id": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "ok",
+    "server-admin": "ok",
+    "moderator": "403"
+  },
+  "PUT /api/music-bots/:id/identity": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "ok",
+    "server-admin": "ok",
+    "moderator": "403"
+  },
+  "GET /api/music-bots/:id/identity/raise": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "ok",
+    "server-admin": "ok",
+    "moderator": "403"
+  },
+  "POST /api/music-bots/:id/identity/raise": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "ok",
+    "server-admin": "ok",
+    "moderator": "403"
+  },
+  "DELETE /api/music-bots/:id/identity/raise": {
     "portal": "401",
     "admin": "ok",
     "viewer": "403",
@@ -3866,6 +3986,51 @@
     "server-admin": "ok",
     "moderator": "403"
   },
+  "GET /api/radio-library": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "ok",
+    "server-admin": "ok",
+    "moderator": "403"
+  },
+  "POST /api/radio-library": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "ok",
+    "server-admin": "ok",
+    "moderator": "403"
+  },
+  "PUT /api/radio-library/hidden": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "ok",
+    "server-admin": "ok",
+    "moderator": "403"
+  },
+  "PUT /api/radio-library/:id": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "ok",
+    "server-admin": "ok",
+    "moderator": "403"
+  },
+  "DELETE /api/radio-library/:id": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "ok",
+    "music-operator": "ok",
+    "server-admin": "ok",
+    "moderator": "403"
+  },
   "GET /api/playlists": {
     "portal": "401",
     "admin": "ok",
@@ -3939,6 +4104,15 @@
     "moderator": "403"
   },
   "GET /api/widgets": {
+    "portal": "401",
+    "admin": "ok",
+    "viewer": "403",
+    "bot-operator": "403",
+    "music-operator": "403",
+    "server-admin": "403",
+    "moderator": "403"
+  },
+  "GET /api/widgets/channels": {
     "portal": "401",
     "admin": "ok",
     "viewer": "403",

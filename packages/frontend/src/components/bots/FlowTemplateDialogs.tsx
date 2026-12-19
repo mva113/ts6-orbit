@@ -8,13 +8,16 @@ import {
   type FlowCapability, type FlowDiff, type FlowTemplateFile, type FlowTemplateInput, type FlowTemplateInputType,
   type FlowTemplateLanguage, type FlowTemplateTarget, type FlowTemplateUpdate, type FlowTemplateWarning,
 } from '@ts6/common';
-import { botsApi } from '@/api/bots.api';
+import { botsApi, flowLibraryApi } from '@/api/bots.api';
 import { botSecretsApi } from '@/api/bot-secrets.api';
 import { secretErrorMessage } from '@/components/bots/BotSecretsCard';
 import { channelsApi } from '@/api/channels.api';
 import { groupsApi } from '@/api/groups.api';
 import { musicBotsApi } from '@/api/music.api';
 import { useBot } from '@/hooks/use-bots';
+import { serverCapabilities, useServers } from '@/hooks/use-servers';
+import { serversApi } from '@/api/servers.api';
+import { useAuthStore } from '@/stores/auth.store';
 import { TestPanel } from '@/components/bots/TestPanel';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -234,8 +237,15 @@ function InputField({ input, objects, value, onChange }: {
   );
 }
 
-export function ExportTemplateDialog({ bot, onOpenChange }: { bot: { id: number; serverConfigId: number; virtualServerId: number } | null; onOpenChange: (open: boolean) => void }) {
+/** Export as a file, or (library) save into the template library (#556), new or in place of an entry of one's own. */
+export function ExportTemplateDialog({ bot, onOpenChange, library = false }: { bot: { id: number; serverConfigId: number; virtualServerId: number } | null; onOpenChange: (open: boolean) => void; library?: boolean }) {
   const { t } = useTranslation();
+  const qc = useQueryClient();
+  const me = useAuthStore((s) => s.user);
+  const { data: entries } = useQuery({ queryKey: ['flow-library'], queryFn: flowLibraryApi.list, enabled: library && bot !== null });
+  const replaceable = (entries ?? []).filter((e) => me?.role === 'admin' || e.createdById === me?.id);
+  const [replaceId, setReplaceId] = useState('');
+  useEffect(() => { if (bot === null) setReplaceId(''); }, [bot]);
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['bot-export', bot?.id],
     queryFn: () => botsApi.exportTemplate(bot!.id),
@@ -249,14 +259,31 @@ export function ExportTemplateDialog({ bot, onOpenChange }: { bot: { id: number;
     if (data) setMeta({ id: data.template.id, name: data.template.name, version: data.template.version, author: data.template.author ?? '', description: data.template.description ?? '' });
   }, [data]);
 
+  // The names of the objects behind the inputs travel along, so the target can suggest its own objects of the same name.
+  const namedInputs = () => data!.template.inputs.map((input) => {
+    const list = isObjectType(input.type) ? objects[input.type] : undefined;
+    if (!list || !input.default) return input;
+    const names = input.default.split(',').map((id) => list.find((o) => o.id === id)?.name ?? '');
+    return names.some(Boolean) ? { ...input, names } : input;
+  });
+
+  const save = useMutation({
+    mutationFn: () => flowLibraryApi.save({
+      botId: bot!.id, name: meta.name.trim(), description: meta.description, author: meta.author,
+      names: Object.fromEntries(namedInputs().filter((i) => i.names).map((i) => [i.key, i.names!])),
+      ...(replaceId ? { replaceId: Number(replaceId) } : {}),
+    }),
+    onSuccess: (entry) => {
+      toast.success(t('components.flowLibrary.saved', { name: entry.name, version: entry.version }));
+      qc.invalidateQueries({ queryKey: ['flow-library'] });
+      onOpenChange(false);
+    },
+    onError: (err: any) => toast.error(err?.response?.data?.error ?? t('components.flowLibrary.saveFailed')),
+  });
+
   const download = () => {
     if (!data) return;
-    const inputs = data.template.inputs.map((input) => {
-      const list = isObjectType(input.type) ? objects[input.type] : undefined;
-      if (!list || !input.default) return input;
-      const names = input.default.split(',').map((id) => list.find((o) => o.id === id)?.name ?? '');
-      return names.some(Boolean) ? { ...input, names } : input;
-    });
+    const inputs = namedInputs();
     const template: FlowTemplateFile = { ...data.template, inputs, id: meta.id.trim(), name: meta.name.trim(), version: meta.version.trim() };
     if (meta.author.trim()) template.author = meta.author.trim(); else delete template.author;
     if (meta.description.trim()) template.description = meta.description.trim(); else delete template.description;
@@ -283,8 +310,8 @@ export function ExportTemplateDialog({ bot, onOpenChange }: { bot: { id: number;
     <Dialog open={bot !== null} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>{t('components.flowTemplates.exportTitle')}</DialogTitle>
-          <DialogDescription>{t('components.flowTemplates.exportHint')}</DialogDescription>
+          <DialogTitle>{t(library ? 'components.flowLibrary.saveTitle' : 'components.flowTemplates.exportTitle')}</DialogTitle>
+          <DialogDescription>{t(library ? 'components.flowLibrary.saveHint' : 'components.flowTemplates.exportHint')}</DialogDescription>
         </DialogHeader>
         {isLoading && <p className="text-sm text-muted-foreground">{t('common.loading')}</p>}
         {isError && <p className="text-sm text-destructive">{t('components.flowTemplates.exportFailed')}</p>}
@@ -292,10 +319,22 @@ export function ExportTemplateDialog({ bot, onOpenChange }: { bot: { id: number;
           <div className="space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               {field('name', t('common.name'))}
-              {field('id', t('components.flowTemplates.id'), 'my-flow')}
-              {field('version', t('components.flowTemplates.version'), '1.0.0')}
+              {!library && field('id', t('components.flowTemplates.id'), 'my-flow')}
+              {!library && field('version', t('components.flowTemplates.version'), '1.0.0')}
               {field('author', t('components.flowTemplates.author'))}
             </div>
+            {library && replaceable.length > 0 && (
+              <div>
+                <Label htmlFor="tpl-library-replace" className="text-xs">{t('components.flowLibrary.saveAs')}</Label>
+                <Select value={replaceId || '__new'} onValueChange={(v) => setReplaceId(v === '__new' ? '' : v)}>
+                  <SelectTrigger id="tpl-library-replace" className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__new">{t('components.flowLibrary.saveNew')}</SelectItem>
+                    {replaceable.map((e) => <SelectItem key={e.id} value={String(e.id)}>{t('components.flowLibrary.replace', { name: e.name, version: e.version })}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div>
               <Label htmlFor="tpl-export-description" className="text-xs">{t('common.description')}</Label>
               <Textarea id="tpl-export-description" rows={2} value={meta.description} onChange={(e) => setMeta({ ...meta, description: e.target.value })} />
@@ -310,7 +349,9 @@ export function ExportTemplateDialog({ bot, onOpenChange }: { bot: { id: number;
         )}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>{t('common.cancel')}</Button>
-          <Button onClick={download} disabled={!data}>{t('components.flowTemplates.download')}</Button>
+          {library
+            ? <Button onClick={() => save.mutate()} disabled={!data || !meta.name.trim() || save.isPending}>{t('components.flowLibrary.save')}</Button>
+            : <Button onClick={download} disabled={!data}>{t('components.flowTemplates.download')}</Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>
@@ -322,8 +363,10 @@ export function ExportTemplateDialog({ bot, onOpenChange }: { bot: { id: number;
  * onto objects of this server, then a test run of the new (disabled) flow before
  * it can be switched on from here.
  */
-export function ImportTemplateDialog({ open, onOpenChange, serverConfigId, sid, onImported }: {
+export function ImportTemplateDialog({ open, onOpenChange, serverConfigId, sid, onImported, initial }: {
   open: boolean;
+  /** Deploying from the template library (#556): the stored file instead of one picked here. */
+  initial?: { text: string; name: string } | null;
   onOpenChange: (open: boolean) => void;
   serverConfigId: number | null;
   sid: number;
@@ -345,7 +388,8 @@ export function ImportTemplateDialog({ open, onOpenChange, serverConfigId, sid, 
   const [appliedBasis, setAppliedBasis] = useState<number | null>(null);
   useEffect(() => {
     if (!open) { setStep(1); setText(null); setFileName(''); setValues({}); setSecretMap({}); setCreated(null); setTested(false); }
-  }, [open]);
+    else if (initial) { setText(initial.text); setFileName(initial.name); }
+  }, [open, initial]);
 
   const check = useMemo(() => (text === null ? null : parseFlowTemplate(text)), [text]);
   const template = check?.ok ? check.template : null;
@@ -457,17 +501,19 @@ export function ImportTemplateDialog({ open, onOpenChange, serverConfigId, sid, 
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className={step === 3 ? 'max-w-2xl' : 'max-w-lg'}>
         <DialogHeader>
-          <DialogTitle>{t('components.flowTemplates.importTitle')}</DialogTitle>
+          <DialogTitle>{t(initial ? 'components.flowLibrary.deployTitle' : 'components.flowTemplates.importTitle')}</DialogTitle>
           <DialogDescription>{t('components.flowTemplates.stepOf', { step, name: stepName })}</DialogDescription>
         </DialogHeader>
 
         {step === 1 && (
           <div className="space-y-3">
-            <p className="text-xs text-muted-foreground">{t('components.flowTemplates.importHint')}</p>
-            <div>
-              <Label htmlFor="tpl-import-file" className="text-xs">{t('components.flowTemplates.file')}</Label>
-              <Input id="tpl-import-file" type="file" accept=".json,application/json" onChange={(e) => pick(e.target.files?.[0])} />
-            </div>
+            {!initial && <>
+              <p className="text-xs text-muted-foreground">{t('components.flowTemplates.importHint')}</p>
+              <div>
+                <Label htmlFor="tpl-import-file" className="text-xs">{t('components.flowTemplates.file')}</Label>
+                <Input id="tpl-import-file" type="file" accept=".json,application/json" onChange={(e) => pick(e.target.files?.[0])} />
+              </div>
+            </>}
             {check && !check.ok && (
               <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 p-3">
                 <p className="text-xs font-medium text-destructive">{t('components.flowTemplates.invalid', { file: fileName })}</p>
@@ -569,6 +615,186 @@ export function ImportTemplateDialog({ open, onOpenChange, serverConfigId, sid, 
             <Button variant="outline" onClick={finish}>{t('components.flowTemplates.keepDisabled')}</Button>
             <Button onClick={() => enable.mutate()} disabled={!tested || !!created?.missingSecrets.length || enable.isPending}>{t('components.flowTemplates.enable')}</Button>
           </>}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type DuplicateResult = Awaited<ReturnType<typeof botsApi.duplicate>>;
+
+/**
+ * Duplicate (#545): a disabled copy of a flow and the subflows it calls, here or (admins only) on another virtual
+ * server. The same virtual server keeps the channels and groups; another one starts with them empty and the same
+ * pickers the import has. Mounted only while open, so every opening starts fresh.
+ */
+export function DuplicateFlowDialog({ bot, onClose, onOpen }: {
+  bot: { id: number; name: string; serverConfigId: number; virtualServerId: number };
+  onClose: () => void;
+  onOpen: (botId: number) => void;
+}) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const isAdmin = useAuthStore((s) => s.user?.role === 'admin');
+  const { data, isLoading, isError } = useQuery({ queryKey: ['bot-export', bot.id], queryFn: () => botsApi.exportTemplate(bot.id), gcTime: 0 });
+  const template = data?.template ?? null;
+  const [name, setName] = useState(t('components.flowTemplates.duplicate.copyName', { name: bot.name }));
+  const [configId, setConfigId] = useState(bot.serverConfigId);
+  const [sid, setSid] = useState(bot.virtualServerId);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [secretMap, setSecretMap] = useState<Record<string, string>>({});
+  const [result, setResult] = useState<DuplicateResult | null>(null);
+  const sameServer = configId === bot.serverConfigId && sid === bot.virtualServerId;
+
+  const { data: servers } = useServers();
+  const connections: { id: number; name: string }[] = (Array.isArray(servers) ? servers : []).filter((s: any) => serverCapabilities(s).hasWebQuery);
+  const { data: virtualServers } = useQuery({ queryKey: ['virtual-servers', configId], queryFn: () => serversApi.listVirtual(configId), enabled: isAdmin });
+  const virtualList: { id: number; name: string }[] = (Array.isArray(virtualServers) ? virtualServers : [])
+    .map((v: any) => ({ id: Number(v.virtualserver_id), name: String(v.virtualserver_name ?? '') }))
+    .filter((v: { id: number }) => Number.isInteger(v.id) && v.id > 0);
+
+  // The same virtual server: the old ids are still valid. Another one: picked anew (never guessed by name).
+  useEffect(() => {
+    if (template) setValues(Object.fromEntries(template.inputs.map((i) => [i.key, sameServer ? i.default ?? '' : ''])));
+  }, [template, sameServer]);
+  const hasObjects = !!template?.inputs.some((i) => isObjectType(i.type));
+  const objects = useServerObjects(configId, sid, hasObjects);
+  // The original's object names as a hint on another virtual server (as the export does).
+  const sourceObjects = useServerObjects(bot.serverConfigId, bot.virtualServerId, hasObjects && !sameServer);
+  const inputs = useMemo(() => (template?.inputs ?? []).map((input) => {
+    const list = isObjectType(input.type) ? sourceObjects[input.type] : undefined;
+    if (!list || !input.default) return input;
+    const names = input.default.split(',').map((id) => list.find((o) => o.id === id)?.name ?? '');
+    return names.some(Boolean) ? { ...input, names } : input;
+  }), [template, sourceObjects]);
+  const secretNames = useMemo(() => (template ? flowSecretUsage({ nodes: templateNodes(template) }).names : []), [template]);
+  const { data: targetSecrets } = useQuery({
+    queryKey: ['bot-secrets', configId, sid],
+    queryFn: () => botSecretsApi.list(configId, sid),
+    enabled: secretNames.length > 0,
+  });
+  useEffect(() => {
+    if (targetSecrets) setSecretMap(Object.fromEntries(secretNames.map((n) => [n, targetSecrets.some((s) => s.name === n) ? n : ''])));
+  }, [targetSecrets, secretNames]);
+  const missing = template?.inputs.filter((i) => i.required && !values[i.key]?.trim()) ?? [];
+
+  const duplicate = useMutation({
+    mutationFn: () => botsApi.duplicate(bot.id, {
+      name: name.trim(), serverConfigId: configId, virtualServerId: sid, values,
+      secretMap: Object.fromEntries(Object.entries(secretMap).filter(([, v]) => v)),
+    }),
+    onSuccess: (res) => {
+      qc.invalidateQueries({ queryKey: ['bots'] });
+      toast.success(t('components.flowTemplates.duplicate.done', { name: res.name }));
+      const notes = res.secrets.length + res.missingSecrets.length + res.missingGlobals.length + res.warnings.length;
+      if (notes) setResult(res);
+      else { onClose(); onOpen(res.id); }
+    },
+    onError: (err: any) => {
+      const secretText = secretErrorMessage(t, err);
+      if (secretText) return void toast.error(secretText);
+      const details: string[] = err?.response?.data?.details ?? [];
+      toast.error([err?.response?.data?.error ?? t('components.flowTemplates.duplicate.failed'), ...details].join('\n'));
+    },
+  });
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="break-words">{t('components.flowTemplates.duplicate.title', { name: bot.name })}</DialogTitle>
+          <DialogDescription>{t('components.flowTemplates.duplicate.hint')}</DialogDescription>
+        </DialogHeader>
+        {isLoading && <p className="text-sm text-muted-foreground">{t('common.loading')}</p>}
+        {isError && <p className="text-sm text-destructive">{t('components.flowTemplates.exportFailed')}</p>}
+        {template && !result && (
+          <div className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+            <div>
+              <Label htmlFor="dup-name" className="text-xs">{t('common.name')}</Label>
+              <Input id="dup-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+            </div>
+            {isAdmin ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <Label htmlFor="dup-config" className="text-xs">{t('components.flowTemplates.duplicate.connection')}</Label>
+                  <Select value={String(configId)} onValueChange={(v) => { setConfigId(Number(v)); setSid(1); }}>
+                    <SelectTrigger id="dup-config"><SelectValue /></SelectTrigger>
+                    <SelectContent>{connections.map((c) => <SelectItem key={c.id} value={String(c.id)}>{c.name}</SelectItem>)}</SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label htmlFor="dup-sid" className="text-xs">{t('components.flowTemplates.duplicate.virtualServer')}</Label>
+                  <Select value={String(sid)} onValueChange={(v) => setSid(Number(v))}>
+                    <SelectTrigger id="dup-sid"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {(virtualList.some((v) => v.id === sid) ? virtualList : [{ id: sid, name: '' }, ...virtualList]).map((v) => (
+                        <SelectItem key={v.id} value={String(v.id)}>{v.name ? `${v.name} (#${v.id})` : `#${v.id}`}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">{t('components.flowTemplates.duplicate.sameServerOnly')}</p>
+            )}
+            <p className="text-xs text-muted-foreground">
+              {t(sameServer ? 'components.flowTemplates.duplicate.sameServer' : 'components.flowTemplates.duplicate.otherServer')}
+            </p>
+            <SubflowsLine template={template} />
+            {template.inputs.length > 0 && (
+              <div className="space-y-3 rounded-md border p-3">
+                <p className="text-xs font-medium">{t('components.flowTemplates.duplicate.objects')}</p>
+                {inputs.map((input) => (
+                  <InputField key={input.key} input={input} objects={objects} value={values[input.key] ?? ''} onChange={(v) => setValues((prev) => ({ ...prev, [input.key]: v }))} />
+                ))}
+                {missing.length > 0 && <p role="status" className="text-xs text-destructive">{t('components.flowTemplates.missingCount', { count: missing.length })}</p>}
+              </div>
+            )}
+            {secretNames.length > 0 && (
+              <div className="space-y-2 rounded-md border p-3">
+                <p className="text-xs font-medium flex items-center gap-1.5"><KeyRound className="h-3.5 w-3.5" aria-hidden /> {t('components.flowTemplates.secretMapTitle')}</p>
+                {secretNames.map((n) => (
+                  <div key={n} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] items-center gap-2">
+                    <Label htmlFor={`dup-secret-${n}`} className="text-xs font-mono-data truncate">{`{{secret.${n}}}`}</Label>
+                    <Select value={secretMap[n] || '__none'} onValueChange={(v) => setSecretMap((prev) => ({ ...prev, [n]: v === '__none' ? '' : v }))}>
+                      <SelectTrigger id={`dup-secret-${n}`} className="h-7 text-xs"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="__none">{t('components.flowTemplates.secretNotAssigned')}</SelectItem>
+                        {(targetSecrets ?? []).map((s) => <SelectItem key={s.id} value={s.name}>{s.name} ({s.allowedHosts.join(', ')})</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                ))}
+              </div>
+            )}
+            <TargetList template={template} items={template.secrets} icon={KeyRound} title={t('components.flowTemplates.secretsToEnter')} />
+            <p className="text-xs text-muted-foreground">{t('components.flowTemplates.duplicate.disabledNote')}</p>
+          </div>
+        )}
+        {template && result && (
+          <div role="status" className="space-y-3 max-h-[60vh] overflow-y-auto pr-1">
+            <p className="text-sm">{t('components.flowTemplates.duplicate.done', { name: result.name })}</p>
+            {result.subflows.length > 0 && <p className="text-xs text-muted-foreground">{t('components.flowTemplates.subflowsImported', { count: result.subflows.length, names: result.subflows.map((s) => s.name).join(', ') })}</p>}
+            <TargetList template={template} items={result.secrets} icon={KeyRound} title={t('components.flowTemplates.secretsToEnter')} />
+            {result.missingSecrets.length > 0 && <p className="text-xs text-warning">{t('components.flowTemplates.secretsUnassigned', { names: result.missingSecrets.join(', ') })}</p>}
+            {result.missingGlobals.length > 0 && <p className="text-xs text-warning">{t('components.flowTemplates.duplicate.missingGlobals', { names: result.missingGlobals.join(', ') })}</p>}
+            <TargetList template={template} items={result.warnings} icon={AlertTriangle} title={t('components.flowTemplates.duplicate.warningsTitle')} />
+          </div>
+        )}
+        <DialogFooter className="gap-2 sm:gap-4">
+          {result ? (
+            <>
+              <Button variant="outline" onClick={onClose}>{t('common.close')}</Button>
+              <Button onClick={() => { onClose(); onOpen(result.id); }}>{t('components.flowTemplates.duplicate.open')}</Button>
+            </>
+          ) : (
+            <>
+              <Button variant="outline" onClick={onClose}>{t('common.cancel')}</Button>
+              <Button onClick={() => duplicate.mutate()} disabled={!template || !name.trim() || missing.length > 0 || duplicate.isPending}>
+                {t('components.flowTemplates.duplicate.submit')}
+              </Button>
+            </>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

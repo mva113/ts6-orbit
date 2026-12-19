@@ -39,6 +39,7 @@ import { instanceRoutes } from './routes/instance.routes.js';
 import { dashboardRoutes } from './routes/dashboard.routes.js';
 import { statisticsRoutes } from './routes/statistics.routes.js';
 import { botRoutes } from './routes/bots.routes.js';
+import { userTemplateRoutes } from './routes/user-templates.routes.js';
 import { flowApprovalRoutes } from './routes/flow-approvals.routes.js';
 import { userRoutes } from './routes/users.routes.js';
 import { userSettingsRoutes } from './routes/user-settings.routes.js';
@@ -47,6 +48,7 @@ import { musicBotRoutes } from './routes/music-bots.routes.js';
 import { musicLibraryRoutes } from './routes/music-library.routes.js';
 import { playlistRoutes } from './routes/playlists.routes.js';
 import { radioStationRoutes } from './routes/radio-stations.routes.js';
+import { radioLibraryRoutes } from './routes/radio-library.routes.js';
 import { musicRequestRoutes } from './routes/music-requests.routes.js';
 import { commandPermissionRoutes } from './routes/command-permissions.routes.js';
 import { widgetPublicRoutes } from './routes/widget-public.routes.js';
@@ -337,12 +339,22 @@ export function createApp(): Express {
     { method: 'GET', path: '/:botId/executions/:execId/logs', permission: 'bots.manage' },
     { method: 'POST', path: '/:botId/test', permission: 'bots.manage' },
     { method: 'GET', path: '/:botId/export', permission: 'bots.manage' },
+    // Another virtual server is admin only, checked in the route (like an import).
+    { method: 'POST', path: '/:botId/duplicate', permission: 'bots.manage' },
     { method: 'GET', path: '/:botId/versions', permission: 'bots.manage' },
     { method: 'GET', path: '/:botId/versions/:versionId', permission: 'bots.manage' },
     { method: 'PATCH', path: '/:botId/versions/:versionId', permission: 'bots.manage' },
     { method: 'POST', path: '/:botId/versions/:versionId/restore', permission: 'bots.manage' },
     // POST /import is not listed: admin only.
   ]), botRoutes);
+  // The template library (#556), for the whole instance. Replace/delete: creator or admin, checked in the route.
+  // POST /flows/file (a file into the library) is not listed: admin only, like an import.
+  app.use('/api/user-templates', adminExcept([
+    { method: 'GET', path: '/flows', permission: 'bots.manage' },
+    { method: 'GET', path: '/flows/:id', permission: 'bots.manage' },
+    { method: 'POST', path: '/flows', permission: 'bots.manage' },
+    { method: 'DELETE', path: '/flows/:id', permission: 'bots.manage' },
+  ]), userTemplateRoutes);
   app.use('/api/users', userRoutes);
   // A user's own settings (dashboard layout, ...): every role, but only ever the caller's rows.
   app.use('/api/user-settings', adminExcept([
@@ -351,8 +363,11 @@ export function createApp(): Express {
     { method: 'DELETE', path: '/:key', permission: SIGNED_IN },
   ]), userSettingsRoutes);
   app.use('/api/music-bots', musicBotRoutes);
+  // The shared radio station library (#553): every connection's, so not under :configId. Same right as a server's stations.
+  app.use('/api/radio-library', adminExcept([{ method: '*', path: '/*', permission: 'music.manage' }]), radioLibraryRoutes);
   app.use('/api/playlists', playlistRoutes);
-  app.use('/api/widgets', requireRole('admin'), widgetRoutes);
+  // Embed widgets and public server pages (#555): not under :configId, the router checks the virtual server per widget.
+  app.use('/api/widgets', adminExcept([{ method: '*', path: '/*', permission: 'widgets.manage' }]), widgetRoutes);
   app.use('/api/settings', adminExcept([
     { method: 'GET', path: '/webgui-theme', permission: SIGNED_IN },
     { method: 'GET', path: '/webgui-base-theme', permission: SIGNED_IN },
