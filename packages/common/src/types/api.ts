@@ -187,6 +187,8 @@ export type WidgetChannelVisibility = 'all' | 'selected';
 
 /** The fields of a widget its manager sets when creating or editing it. */
 export interface WidgetSettings {
+  /** Off: every public address of the widget answers like an unknown one; nothing else changes (#582). */
+  enabled: boolean;
   theme: WidgetTheme;
   showChannelTree: boolean;
   showClients: boolean;
@@ -200,6 +202,8 @@ export interface WidgetSettings {
   /** Address for join links; empty = the connection's host. */
   publicAddress: string;
   /** Page sections (#555 stage 2) in the mini Markdown of utils/mini-markdown. Off or empty = not on the page. */
+  aboutEnabled: boolean;
+  about: string;
   rulesEnabled: boolean;
   rules: string;
   faqEnabled: boolean;
@@ -212,6 +216,7 @@ export interface WidgetFaqEntry {
   answer: string;
 }
 
+export const WIDGET_ABOUT_MAX_LENGTH = 20_000;
 export const WIDGET_RULES_MAX_LENGTH = 20_000;
 export const WIDGET_FAQ_MAX_ENTRIES = 50;
 export const WIDGET_FAQ_QUESTION_MAX_LENGTH = 200;
@@ -274,6 +279,7 @@ export interface WidgetData {
   /** Only with displayMode "page": the groups the clients' `groups` refer to. */
   serverGroups?: WidgetServerGroup[];
   /** Only with displayMode "page", and only when switched on and not empty. */
+  about?: string;
   rules?: string;
   faq?: WidgetFaqEntry[];
 }
