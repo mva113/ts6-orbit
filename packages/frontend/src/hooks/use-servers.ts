@@ -1,11 +1,49 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { serversApi } from '../api/servers.api';
+import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate } from 'react-router';
 import { useServerStore } from '../stores/server.store';
+import { canShowAllServers } from '../lib/server-scope';
+
+/** One virtual server, for what can be shown for another one than the selected. */
+export interface ServerRef {
+  configId: number;
+  sid: number;
+}
+
+/** Whether this page shows all servers right now: chosen in the header, and the page is one that can. */
+export function useAllServers(): boolean {
+  const { pathname, search } = useLocation();
+  const allServers = useServerStore((s) => s.allServers);
+  return allServers && canShowAllServers(pathname, search);
+}
 
 export function useServers() {
   return useQuery({
     queryKey: ['servers'],
     queryFn: serversApi.list,
+  });
+}
+
+/** Opens Settings -> Streaming on this connection, whatever the header shows: the settings belong to the connection (#596). */
+export function useOpenStreamSettings() {
+  const navigate = useNavigate();
+  return (configId: number) => {
+    // Read on the click: a toast keeps this function while the header may move on to another connection.
+    const { selectedConfigId, setServer, setAllServers } = useServerStore.getState();
+    setAllServers(false);
+    if (configId !== selectedConfigId) setServer(configId);
+    navigate('/settings?tab=streaming');
+  };
+}
+
+/** Names the server something belongs to: connection name + virtual server (#589); the id only when the name is not in the list. */
+export function useServerLabel() {
+  const { t } = useTranslation();
+  const { data: servers } = useServers();
+  return (item: { serverConfigId: number; virtualServerId: number }): string => t('pages.botList.serverBadge', {
+    name: (Array.isArray(servers) && servers.find((s: any) => s.id === item.serverConfigId)?.name) || t('pages.botList.serverHash', { id: item.serverConfigId }),
+    vs: item.virtualServerId,
   });
 }
 
@@ -31,12 +69,14 @@ export function serverCapabilities(server: any | undefined) {
  */
 export function useSelectedServer() {
   const { selectedConfigId } = useServerStore();
-  const { data: servers, isPending } = useServers();
+  const { data: servers, isFetched } = useServers();
   const server = Array.isArray(servers) ? servers.find((s: any) => s.id === selectedConfigId) : undefined;
-  return { server, loaded: !isPending, ...serverCapabilities(server) };
+  // isFetched rather than !isPending: a page that asks for a failed list again would otherwise be taken away by its own loader, forever.
+  return { server, loaded: isFetched, ...serverCapabilities(server) };
 }
 
-export function useVirtualServers() {
+/** `untilLoaded` keeps asking every 10 seconds as long as there is no list, so a page notices when an unreachable server is back. */
+export function useVirtualServers({ untilLoaded = false } = {}) {
   const { selectedConfigId } = useServerStore();
   // The virtual server list is a WebQuery call: a connection without one has nothing to list.
   const { hasWebQuery, loaded } = useSelectedServer();
@@ -44,15 +84,18 @@ export function useVirtualServers() {
     queryKey: ['virtual-servers', selectedConfigId],
     queryFn: () => serversApi.listVirtual(selectedConfigId!),
     enabled: !!selectedConfigId && loaded && hasWebQuery,
+    refetchInterval: (query) => (untilLoaded && query.state.data === undefined ? 10_000 : false),
   });
 }
 
-export function useVirtualServerInfo() {
+/** Of the selected virtual server, unless another one is given. */
+export function useVirtualServerInfo(server?: ServerRef) {
   const { selectedConfigId, selectedSid } = useServerStore();
+  const { configId, sid } = server ?? { configId: selectedConfigId, sid: selectedSid };
   return useQuery({
-    queryKey: ['virtual-server-info', selectedConfigId, selectedSid],
-    queryFn: () => serversApi.getVirtualInfo(selectedConfigId!, selectedSid!),
-    enabled: !!selectedConfigId && !!selectedSid,
+    queryKey: ['virtual-server-info', configId, sid],
+    queryFn: () => serversApi.getVirtualInfo(configId!, sid!),
+    enabled: !!configId && !!sid,
   });
 }
 
@@ -65,22 +108,18 @@ export function useEditVirtualServer() {
   });
 }
 
-export function useHostInfo() {
-  const { selectedConfigId } = useServerStore();
+export function useHostInfo(configId: number) {
   return useQuery({
-    queryKey: ['host-info-stats', selectedConfigId],
-    queryFn: () => serversApi.hostInfo(selectedConfigId!),
-    enabled: !!selectedConfigId,
+    queryKey: ['host-info-stats', configId],
+    queryFn: () => serversApi.hostInfo(configId),
     refetchInterval: 10_000,
   });
 }
 
-export function useConnectionInfo() {
-  const { selectedConfigId, selectedSid } = useServerStore();
+export function useConnectionInfo({ configId, sid }: ServerRef) {
   return useQuery({
-    queryKey: ['connection-info', selectedConfigId, selectedSid],
-    queryFn: () => serversApi.getConnectionInfo(selectedConfigId!, selectedSid!),
-    enabled: !!selectedConfigId && !!selectedSid,
+    queryKey: ['connection-info', configId, sid],
+    queryFn: () => serversApi.getConnectionInfo(configId, sid),
     refetchInterval: 10_000,
   });
 }

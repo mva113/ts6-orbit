@@ -8,6 +8,7 @@ import type {
   QualityHistoryResponse,
   UserHistoryRange,
 } from '@/api/statistics.api';
+import type { ServerRef } from '@/hooks/use-servers';
 import { useMetricHistory } from '@/hooks/use-user-history';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/shared/EmptyState';
@@ -17,6 +18,7 @@ import { MetricHistoryChart } from '@/components/statistics/MetricHistoryChart';
 import { formatMillis, formatRate } from '@/lib/metric-format';
 import { formatDateTime, formatSeconds, type HistoryTimeZone } from '@/lib/user-history-time';
 import { formatBytes, timeAgo } from '@/lib/utils';
+import { errorReason } from '@/lib/ts-errors';
 
 const DASH = '–';
 
@@ -34,7 +36,7 @@ function Direction({ down, value, sub }: { down: boolean; value: string; sub?: s
         <span className="sr-only">{t(`pages.serverStats.history.bandwidth.legend.${down ? 'down' : 'up'}`)}</span>
         <span className="truncate">{value}</span>
       </p>
-      {sub && <p className="truncate pl-5 text-[11px] text-muted-foreground">{sub}</p>}
+      {sub && <p className="break-words pl-5 text-[11px] text-muted-foreground">{sub}</p>}
     </div>
   );
 }
@@ -57,10 +59,10 @@ function PairKpi({
 }) {
   return (
     <div className="min-w-0 space-y-1 p-4">
-      <p className="truncate font-display text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">{label}</p>
+      <p className="break-words font-display text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">{label}</p>
       <Direction down value={down} sub={downSub} />
       <Direction down={false} value={up} sub={upSub} />
-      {sub && <p className="truncate text-[11px] text-muted-foreground">{sub}</p>}
+      {sub && <p className="break-words text-[11px] text-muted-foreground">{sub}</p>}
     </div>
   );
 }
@@ -199,9 +201,9 @@ function QualityKpis({ data, tz, locale }: { data: QualityHistoryResponse; tz: H
 const METRIC_ICON: Record<MetricKind, LucideIcon> = { bandwidth: Activity, ping: Timer, quality: Gauge };
 
 /** The History tab's body while the bandwidth or ping switch is on: the headline figures and the chart. */
-export function MetricHistoryPanel({ metric, range, tz }: { metric: MetricKind; range: UserHistoryRange; tz: HistoryTimeZone }) {
+export function MetricHistoryPanel({ server, metric, range, tz }: { server: ServerRef; metric: MetricKind; range: UserHistoryRange; tz: HistoryTimeZone }) {
   const { t, i18n } = useTranslation();
-  const { data, isLoading, isError } = useMetricHistory(metric, range);
+  const { data, isLoading, isError, error } = useMetricHistory(server, metric, range);
   const Icon = METRIC_ICON[metric];
 
   if (isLoading) return <PageLoader />;
@@ -210,7 +212,7 @@ export function MetricHistoryPanel({ metric, range, tz }: { metric: MetricKind; 
       <EmptyState
         icon={LineChart}
         title={t('pages.serverStats.history.loadFailed')}
-        description={t('pages.serverStats.history.loadFailedHint')}
+        description={errorReason(error, t)}
       />
     );
   }

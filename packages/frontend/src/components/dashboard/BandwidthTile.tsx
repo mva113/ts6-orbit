@@ -5,13 +5,14 @@ import { AreaChart, Area, XAxis, YAxis, Tooltip as ReTooltip, ResponsiveContaine
 import { useDashboard, useBandwidthHistory } from '@/hooks/use-dashboard';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { formatBytes, cn } from '@/lib/utils';
+import { LoadError } from '@/components/shared/LoadingSpinner';
 import type { TileProps } from './tile-types';
 
-const formatSampleTime = (ms: number, locale: string) =>
+export const formatSampleTime = (ms: number, locale: string) =>
   new Date(ms).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 /** One measurement as the backend's /bandwidth-history endpoint returns it. */
-interface BandwidthSample {
+export interface BandwidthSample {
   timestamp: number;
   incoming: number;
   outgoing: number;
@@ -28,7 +29,7 @@ interface ChartPoint {
 export function BandwidthTile({ className }: TileProps) {
   const { t, i18n } = useTranslation();
   const { data } = useDashboard();
-  const { data: bandwidthHistoryData } = useBandwidthHistory();
+  const { data: bandwidthHistoryData, error } = useBandwidthHistory();
 
   // Straight from the backend's measurements - the tile keeps no history state
   // of its own. The sampler runs continuously whether or not anyone is looking,
@@ -59,7 +60,7 @@ export function BandwidthTile({ className }: TileProps) {
       </CardHeader>
       <CardContent>
         <div className="h-[200px]">
-          {bandwidthHistory.length > 1 ? (
+          {error && !bandwidthHistoryData ? <LoadError error={error} /> : bandwidthHistory.length > 1 ? (
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={bandwidthHistory}>
                 <defs>

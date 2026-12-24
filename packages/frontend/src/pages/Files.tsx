@@ -2,8 +2,9 @@ import { useState, useMemo, useRef, useEffect, type DragEvent } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { checkFileName, isPreviewableImageName, joinRepositoryPath, type ServerFileEntry } from '@ts6/common';
-import { filesApi } from '@/api/files.api';
+import { filesApi, type FileRemoved } from '@/api/files.api';
 import { channelsApi } from '@/api/channels.api';
+import { useAuthStore } from '@/stores/auth.store';
 import { useServerStore } from '@/stores/server.store';
 import { useTransfers } from '@/stores/transfers.store';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,7 +15,7 @@ import { Badge } from '@/components/ui/badge';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
 import { ConfirmDialog } from '@/components/shared/ConfirmDialog';
-import { PageLoader } from '@/components/shared/LoadingSpinner';
+import { LoadError, PageLoader } from '@/components/shared/LoadingSpinner';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { TransferPanel } from '@/components/files/TransferPanel';
 import { UploadConflictDialog } from '@/components/files/UploadConflictDialog';
@@ -26,7 +27,7 @@ import { fileErrorMessage, pathProblemMessage } from '@/lib/file-errors';
 import { dragCarriesFiles, readDroppedFiles } from '@/lib/dropped-files';
 import { MAX_UPLOAD_ITEMS, type PickedItem } from '@/lib/upload-tree';
 import {
-  FolderOpen, File, Folder, ArrowLeft, FolderPlus, Trash2, Hash, HardDrive, AlertTriangle, FolderInput, Upload, Download, Eye, Loader2,
+  FolderOpen, File, Folder, ArrowLeft, FolderPlus, Trash2, Hash, HardDrive, AlertTriangle, FolderInput, Upload, Download, Eye, ImageOff, Loader2, Wallpaper,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -42,6 +43,8 @@ export default function Files() {
   const [deleteTarget, setDeleteTarget] = useState<ServerFileEntry | null>(null);
   const [moveTarget, setMoveTarget] = useState<ServerFileEntry | null>(null);
   const [moveTargetCid, setMoveTargetCid] = useState('');
+  // The picture to make the banner, while asking whether it may replace an address that is no file here
+  const [bannerTarget, setBannerTarget] = useState<ServerFileEntry | null>(null);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   // The upload window: closed (null), open and empty, or open with the files and folders dropped on the list
@@ -52,7 +55,7 @@ export default function Files() {
   const [previewName, setPreviewName] = useState<string | null>(null);
 
   // Fetch channel list for selector
-  const { data: channelData } = useQuery({
+  const { data: channelData, error: channelsError } = useQuery({
     queryKey: ['channels-for-files', c, s],
     queryFn: () => channelsApi.list(c!, s!),
     enabled: !!c && !!s,
@@ -75,6 +78,21 @@ export default function Files() {
     retry: false,
     staleTime: 0,
   });
+
+  const canSetBanner = useAuthStore((state) => state.can('channels.edit'));
+  const { data: banner, error: bannerError } = useQuery({
+    queryKey: ['files-banner', c, s, selectedCid],
+    queryFn: () => filesApi.banner(c!, s!, selectedCid!),
+    enabled: !!c && !!s && !!selectedCid,
+    retry: false,
+    staleTime: 0,
+  });
+  /** Is this file the channel's banner, or the folder that holds it? */
+  const holdsBanner = (entry: ServerFileEntry | null) => {
+    if (!entry || !banner?.path) return false;
+    const path = joinRepositoryPath(currentPath, entry.name);
+    return banner.path === path || (entry.isDirectory && banner.path.startsWith(`${path}/`));
+  };
 
   const { data: limits } = useQuery({
     queryKey: ['files-limits', c, s],
@@ -113,28 +131,61 @@ export default function Files() {
       setNewDirName('');
       qc.invalidateQueries({ queryKey: ['files', c, s, selectedCid, currentPath] });
     },
-    onError: () => toast.error(t('pages.files.directoryCreateFailed')),
+    onError: (err, dirname) => toast.error(t('pages.files.directoryCreateFailed'), { description: fileErrorMessage(err, t, dirname) }),
+  });
+
+  const refreshBanner = () => qc.invalidateQueries({ queryKey: ['files-banner', c, s, selectedCid] });
+  const afterRemoval = ({ banner: outcome, reason }: FileRemoved) => {
+    if (outcome === 'cleared') toast.info(t('pages.files.banner.cleared'));
+    if (outcome === 'failed') toast.warning(t('pages.files.banner.clearFailed'), { description: fileErrorMessage({ response: { data: reason } }, t) });
+    void refreshBanner();
+  };
+
+  const bannerMutation = useMutation({
+    mutationFn: (file: ServerFileEntry) => filesApi.setBanner(c!, s!, selectedCid!, joinRepositoryPath(currentPath, file.name)),
+    onSuccess: (_result, file) => {
+      toast.success(t('pages.files.banner.done', { name: file.name }));
+      setBannerTarget(null);
+      void refreshBanner();
+    },
+    onError: (err, file) => toast.error(fileErrorMessage(err, t, file.name)),
+  });
+  // Another file of this channel can be made the banner again with one click; an address from elsewhere would be lost
+  const makeBanner = (file: ServerFileEntry) => {
+    if (banner?.url && !banner.path) setBannerTarget(file);
+    else bannerMutation.mutate(file);
+  };
+  const removeBannerMutation = useMutation({
+    mutationFn: (file: ServerFileEntry) => filesApi.removeBanner(c!, s!, selectedCid!, joinRepositoryPath(currentPath, file.name)),
+    onSuccess: ({ banner: outcome }) => {
+      if (outcome === 'cleared') toast.success(t('pages.files.banner.cleared'));
+      else toast.info(t('pages.files.banner.noLonger'));
+      void refreshBanner();
+    },
+    onError: (err, file) => toast.error(fileErrorMessage(err, t, file.name)),
   });
 
   const deleteMutation = useMutation({
     mutationFn: (name: string) => filesApi.delete(c!, s!, selectedCid!, name),
-    onSuccess: () => {
+    onSuccess: (result) => {
       toast.success(t('pages.files.fileDeleted'));
       setDeleteTarget(null);
+      afterRemoval(result);
       qc.invalidateQueries({ queryKey: ['files', c, s, selectedCid, currentPath] });
     },
-    onError: () => toast.error(t('pages.files.fileDeleteFailed')),
+    onError: (err, name) => toast.error(t('pages.files.fileDeleteFailed'), { description: fileErrorMessage(err, t, name) }),
   });
 
   const moveMutation = useMutation({
     mutationFn: ({ name, targetCid }: { name: string; targetCid: number }) => filesApi.move(c!, s!, selectedCid!, name, targetCid),
-    onSuccess: () => {
+    onSuccess: (result) => {
       toast.success(t('pages.files.fileMoved'));
+      afterRemoval(result);
       setMoveTarget(null);
       setMoveTargetCid('');
       qc.invalidateQueries({ queryKey: ['files', c, s, selectedCid, currentPath] });
     },
-    onError: (err: any) => toast.error(err?.response?.data?.details || err?.response?.data?.error || t('pages.files.fileMoveFailed')),
+    onError: (err, { name }) => toast.error(t('pages.files.fileMoveFailed'), { description: fileErrorMessage(err, t, name) }),
   });
 
   // A download is a link the browser opens itself, so the file streams straight
@@ -233,7 +284,7 @@ export default function Files() {
         // What was dropped goes into the upload window, where it can be looked over before it is sent
         else if (items.length > 0) setUploadItems(items);
       })
-      .catch(() => toast.error(t('pages.files.uploadDialog.readFailed')))
+      .catch((err) => toast.error(t('pages.files.uploadDialog.readFailed'), { description: err?.message }))
       .finally(() => setReadingDrop(false));
   };
 
@@ -291,7 +342,7 @@ export default function Files() {
                     {ch.name}
                   </button>
                 ))}
-                {channels.length === 0 && (
+                {channelsError && !channelData ? <LoadError error={channelsError} /> : channels.length === 0 && (
                   <p className="text-xs text-muted-foreground text-center py-4">{t('pages.files.noChannels')}</p>
                 )}
               </div>
@@ -375,13 +426,9 @@ export default function Files() {
                 <AlertTriangle className="h-8 w-8 text-amber-400" />
                 <p className="text-sm font-medium text-foreground">{t('pages.files.unavailableTitle')}</p>
                 <p className="text-xs text-muted-foreground text-center max-w-md">
-                  {(filesError as any)?.response?.data?.error?.includes('SSH credentials not configured')
-                    ? t('pages.files.unavailableSsh')
-                    : (filesError as any)?.response?.data?.error?.includes('SSH')
-                      ? t('pages.files.sshConnectFailed')
-                      : (filesError as any)?.response?.data?.details || (filesError as any)?.response?.data?.error || t('pages.files.loadFailed')}
+                  {fileErrorMessage(filesError, t)}
                 </p>
-                {(filesError as any)?.response?.data?.code != null && (
+                {typeof (filesError as any)?.response?.data?.code === 'number' && (
                   <p className="text-[10px] text-muted-foreground/60 mt-1">{t('pages.files.ts3ErrorCode', { code: (filesError as any).response.data.code })}</p>
                 )}
               </div>
@@ -389,18 +436,19 @@ export default function Files() {
               <ScrollArea className="h-[460px]">
                 {/* File table header */}
                 <div className="grid grid-cols-12 gap-2 px-4 py-2 text-[10px] text-muted-foreground uppercase tracking-wider border-b border-border">
-                  <div className="col-span-6">{t('pages.files.colName')}</div>
+                  <div className="col-span-5">{t('pages.files.colName')}</div>
                   <div className="col-span-2 text-right">{t('pages.files.colSize')}</div>
                   <div className="col-span-3">{t('pages.files.colModified')}</div>
-                  <div className="col-span-1"></div>
+                  <div className="col-span-2"></div>
                 </div>
 
+                {bannerError && !banner && <div className="px-4 py-2"><LoadError error={bannerError} /></div>}
                 {files.length === 0 ? (
                   <div className="flex items-center justify-center h-[350px]">
                     <EmptyState icon={FolderOpen} title={t('pages.files.emptyDirectory')} description={t('pages.files.emptyDirectoryDescription')} />
                   </div>
                 ) : (
-                  <div className="divide-y divide-border/50">
+                  <div className="@container divide-y divide-border/50">
                     {files.map((file) => (
                       <div
                         key={file.name}
@@ -410,13 +458,25 @@ export default function Files() {
                         )}
                         onClick={() => navigateTo(file)}
                       >
-                        <div className="col-span-6 flex items-center gap-2 truncate">
+                        <div className="col-span-5 flex items-center gap-2 truncate">
                           {file.isDirectory ? (
                             <Folder className="h-4 w-4 text-primary/70 shrink-0" />
                           ) : (
                             <File className="h-4 w-4 text-muted-foreground shrink-0" />
                           )}
                           <span className="truncate">{file.name}</span>
+                          {holdsBanner(file) && (
+                            <Badge
+                              variant="secondary"
+                              className="text-[10px] shrink-0 px-1 lg:px-2"
+                              title={file.isDirectory ? t('pages.files.banner.badgeFolder') : t('pages.files.banner.badge')}
+                            >
+                              <Wallpaper className="h-3 w-3 lg:hidden" />
+                              <span className="sr-only lg:not-sr-only">
+                                {file.isDirectory ? t('pages.files.banner.badgeFolder') : t('pages.files.banner.badge')}
+                              </span>
+                            </Badge>
+                          )}
                         </div>
                         <div className="col-span-2 text-right text-xs text-muted-foreground font-mono-data">
                           {file.isDirectory ? '-' : formatBytes(file.size)}
@@ -424,11 +484,38 @@ export default function Files() {
                         <div className="col-span-3 text-xs text-muted-foreground font-mono-data">
                           {formatDate(file.modified)}
                         </div>
-                        <div className="col-span-1 flex justify-end gap-0.5">
+                        {/* Hover alone would hide them from keyboard and touch users; without a mouse, or in a list too narrow for them, they get a line of their own */}
+                        <div
+                          className={cn(
+                            'col-span-2 @max-2xl:col-span-12 [@media(hover:none)]:col-span-12 flex justify-end gap-0.5 transition-opacity',
+                            'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 @max-2xl:opacity-100 [@media(hover:none)]:opacity-100',
+                            downloading(file) && 'opacity-100',
+                          )}
+                        >
+                          {canSetBanner && banner && !file.isDirectory && isPreviewableImageName(file.name) && !holdsBanner(file) && (
+                            <button
+                              onClick={(e) => { e.stopPropagation(); makeBanner(file); }}
+                              disabled={bannerMutation.isPending}
+                              className="p-1 rounded-sm hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                              title={t('pages.files.banner.make')}
+                            >
+                              <Wallpaper className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          {canSetBanner && !file.isDirectory && holdsBanner(file) && (
+                            <button
+                              onClick={(e) => { e.stopPropagation(); removeBannerMutation.mutate(file); }}
+                              disabled={removeBannerMutation.isPending}
+                              className="p-1 rounded-sm hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+                              title={t('pages.files.banner.remove')}
+                            >
+                              <ImageOff className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                           {canPreview(file) && (
                             <button
                               onClick={(e) => { e.stopPropagation(); setPreviewName(file.name); }}
-                              className="p-1 rounded-sm opacity-0 group-hover:opacity-100 hover:bg-muted text-muted-foreground hover:text-foreground transition-all"
+                              className="p-1 rounded-sm hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
                               title={t('pages.files.preview.title')}
                             >
                               <Eye className="h-3.5 w-3.5" />
@@ -437,10 +524,7 @@ export default function Files() {
                           <button
                             onClick={(e) => { e.stopPropagation(); downloadMutation.mutate(file); }}
                             disabled={downloadMutation.isPending}
-                            className={cn(
-                              'p-1 rounded-sm hover:bg-muted text-muted-foreground hover:text-foreground transition-all',
-                              downloading(file) ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
-                            )}
+                            className="p-1 rounded-sm hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
                             title={file.isDirectory ? t('pages.files.downloadFolder') : t('pages.files.download')}
                           >
                             {downloading(file) ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Download className="h-3.5 w-3.5" />}
@@ -448,7 +532,7 @@ export default function Files() {
                           {!file.isDirectory && (
                             <button
                               onClick={(e) => { e.stopPropagation(); setMoveTarget(file); setMoveTargetCid(''); }}
-                              className="p-1 rounded-sm opacity-0 group-hover:opacity-100 hover:bg-muted text-muted-foreground hover:text-foreground transition-all"
+                              className="p-1 rounded-sm hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
                               title={t('pages.files.moveToAnotherChannel')}
                             >
                               <FolderInput className="h-3.5 w-3.5" />
@@ -456,7 +540,8 @@ export default function Files() {
                           )}
                           <button
                             onClick={(e) => { e.stopPropagation(); setDeleteTarget(file); }}
-                            className="p-1 rounded-sm opacity-0 group-hover:opacity-100 hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-all"
+                            className="p-1 rounded-sm hover:bg-destructive/10 text-muted-foreground hover:text-destructive transition-colors"
+                            title={t('common.delete')}
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
@@ -526,6 +611,7 @@ export default function Files() {
         <DialogContent>
           <DialogHeader><DialogTitle>{t('pages.files.moveTitle', { name: moveTarget?.name })}</DialogTitle></DialogHeader>
           <p className="text-[11px] text-muted-foreground">{t('pages.files.moveHint')}</p>
+          {holdsBanner(moveTarget) && <BannerWarning />}
           <div>
             <Label className="text-xs">{t('pages.files.targetChannel')}</Label>
             <Select value={moveTargetCid} onValueChange={setMoveTargetCid}>
@@ -558,7 +644,32 @@ export default function Files() {
         destructive
         onConfirm={handleDelete}
         loading={deleteMutation.isPending}
-      />
+      >
+        {holdsBanner(deleteTarget) && <BannerWarning />}
+      </ConfirmDialog>
+
+      {/* Replace a banner that is not a file of this channel */}
+      <ConfirmDialog
+        open={!!bannerTarget}
+        onOpenChange={() => setBannerTarget(null)}
+        title={t('pages.files.banner.replaceTitle')}
+        description={t('pages.files.banner.replaceDescription', { name: bannerTarget?.name })}
+        confirmLabel={t('pages.files.banner.replace')}
+        onConfirm={() => bannerTarget && bannerMutation.mutate(bannerTarget)}
+        loading={bannerMutation.isPending}
+      >
+        <p className="text-xs font-mono-data break-all">{banner?.url}</p>
+      </ConfirmDialog>
     </div>
+  );
+}
+
+/** Said before the banner's file leaves the channel, whichever way. */
+function BannerWarning() {
+  const { t } = useTranslation();
+  return (
+    <p className="flex items-start gap-2 text-xs">
+      <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" /> {t('pages.files.banner.removeWarning')}
+    </p>
   );
 }

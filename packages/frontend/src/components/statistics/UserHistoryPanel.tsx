@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { LineChart } from 'lucide-react';
 import type { UserHistoryRange, UserHistoryResponse } from '@/api/statistics.api';
+import type { ServerRef } from '@/hooks/use-servers';
 import { useUserHistory } from '@/hooks/use-user-history';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
@@ -12,6 +13,7 @@ import { UserHistoryChart } from '@/components/statistics/UserHistoryChart';
 import { formatDateTime, formatSeconds, type HistoryTimeZone } from '@/lib/user-history-time';
 import { readStoredShowSlots, storeShowSlots } from '@/lib/user-history-prefs';
 import { cn, timeAgo } from '@/lib/utils';
+import { errorReason } from '@/lib/ts-errors';
 
 const STATE_COLOR: Record<string, string> = {
   online: 'text-emerald-400',
@@ -21,10 +23,10 @@ const STATE_COLOR: Record<string, string> = {
 };
 
 /** The History tab's body while the user-count switch is on: the headline figures and the chart. */
-export function UserHistoryPanel({ range, tz }: { range: UserHistoryRange; tz: HistoryTimeZone }) {
+export function UserHistoryPanel({ server, range, tz }: { server: ServerRef; range: UserHistoryRange; tz: HistoryTimeZone }) {
   const { t, i18n } = useTranslation();
   const [showSlots, setShowSlots] = useState<boolean>(readStoredShowSlots);
-  const { data, isLoading, isError } = useUserHistory(range);
+  const { data, isLoading, isError, error } = useUserHistory(server, range);
 
   const chooseShowSlots = (next: boolean) => {
     setShowSlots(next);
@@ -37,7 +39,7 @@ export function UserHistoryPanel({ range, tz }: { range: UserHistoryRange; tz: H
       <EmptyState
         icon={LineChart}
         title={t('pages.serverStats.history.loadFailed')}
-        description={t('pages.serverStats.history.loadFailedHint')}
+        description={errorReason(error, t)}
       />
     );
   }

@@ -1,16 +1,20 @@
 import { useTranslation } from 'react-i18next';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ShieldCheck, Check, X } from 'lucide-react';
+import { ShieldCheck, Check, X, Server } from 'lucide-react';
 import { toast } from 'sonner';
 import type { FlowApprovalItem } from '@ts6/common';
 import { useFlowApprovals } from '@/hooks/use-bots';
+import { useAllServers, useServerLabel } from '@/hooks/use-servers';
+import { isOnServer } from '@/lib/server-scope';
+import { useServerStore } from '@/stores/server.store';
 import { botsApi } from '@/api/bots.api';
-import { PageLoader } from '@/components/shared/LoadingSpinner';
+import { LoadError, PageLoader } from '@/components/shared/LoadingSpinner';
 import { EmptyState } from '@/components/shared/EmptyState';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
+import { errorReason } from '@/lib/ts-errors';
 
 const STATUS_VARIANT: Record<string, 'success' | 'destructive' | 'warning' | 'secondary'> = {
   approved: 'success',
@@ -20,7 +24,7 @@ const STATUS_VARIANT: Record<string, 'success' | 'destructive' | 'warning' | 'se
 };
 
 /** One approval: what the flow wants to do, with the values of this run, and the decision buttons. */
-function ApprovalCard({ item, onDecide, busy }: { item: FlowApprovalItem; onDecide?: (decision: 'approve' | 'reject') => void; busy: boolean }) {
+function ApprovalCard({ item, server, onDecide, busy }: { item: FlowApprovalItem; server: string; onDecide?: (decision: 'approve' | 'reject') => void; busy: boolean }) {
   const { t, i18n } = useTranslation();
   const time = (iso: string) => new Date(iso).toLocaleString(i18n.language);
   const events = Object.entries(item.context.eventData).filter(([, v]) => v !== '' && v !== undefined);
@@ -33,6 +37,7 @@ function ApprovalCard({ item, onDecide, busy }: { item: FlowApprovalItem; onDeci
             ? <Badge variant="warning">{t('pages.flowApprovals.until', { time: time(item.expiresAt) })}</Badge>
             : <Badge variant={STATUS_VARIANT[item.status] ?? 'secondary'}>{t(`pages.flowApprovals.status.${item.status}`)}</Badge>}
         </div>
+        <Badge variant="outline" className="w-fit max-w-full text-[10px]" title={server}><span className="truncate">{server}</span></Badge>
         <p className="text-xs text-muted-foreground">
           {t('pages.flowApprovals.asked', { time: time(item.createdAt), trigger: item.triggeredBy })}
           {item.decidedAt && item.status !== 'pending' && ` · ${t('pages.flowApprovals.decided', { time: time(item.decidedAt), by: item.decidedBy ?? '' })}`}
@@ -76,23 +81,32 @@ function ApprovalCard({ item, onDecide, busy }: { item: FlowApprovalItem; onDeci
   );
 }
 
-/** The approvals bot flows ask for before a critical action (#49): decide the pending ones, see the last decided. */
+/** The approvals bot flows ask for before a critical action (#49): decide the pending ones, see the last decided - of the server chosen in the header, or of all. */
 export default function FlowApprovals() {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const { data, isLoading } = useFlowApprovals();
+  const { selectedConfigId, selectedSid, setAllServers } = useServerStore();
+  const all = useAllServers();
+  const serverLabel = useServerLabel();
+  const { data, isLoading, error } = useFlowApprovals({
+    on: all || !selectedConfigId ? undefined : { configId: selectedConfigId, sid: Number(selectedSid) || undefined },
+  });
   const decide = useMutation({
     mutationFn: ({ id, decision }: { id: number; decision: 'approve' | 'reject' }) => botsApi.decideApproval(id, decision),
     onSuccess: (_res, { decision }) => toast.success(t(decision === 'approve' ? 'pages.flowApprovals.approvedToast' : 'pages.flowApprovals.rejectedToast')),
     onError: (err: any) => {
       const code = err?.response?.data?.code;
-      toast.error(t(code === 'APPROVAL_GONE' ? 'pages.flowApprovals.gone' : code === 'APPROVAL_FLOW_OFF' ? 'pages.flowApprovals.flowOff' : code === 'APPROVAL_ROLE' ? 'pages.flowApprovals.otherRoles' : 'pages.flowApprovals.decideFailed'));
+      const known = code === 'APPROVAL_GONE' ? 'gone' : code === 'APPROVAL_FLOW_OFF' ? 'flowOff' : code === 'APPROVAL_ROLE' ? 'otherRoles' : null;
+      toast.error(t('pages.flowApprovals.decideFailed'), { description: known ? t(`pages.flowApprovals.${known}`) : errorReason(err, t) });
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ['flow-approvals'] }),
   });
 
   if (isLoading) return <PageLoader />;
-  const pending = data?.pending ?? [];
+  if (error && !data) return <LoadError error={error} />;
+  const allPending = data?.pending ?? [];
+  const pending = all ? allPending : allPending.filter((item) => isOnServer(item, selectedConfigId, selectedSid));
+  const elsewhere = allPending.length - pending.length;
   const recent = data?.recent ?? [];
 
   return (
@@ -103,12 +117,19 @@ export default function FlowApprovals() {
       </div>
       <p className="text-sm text-muted-foreground">{t('pages.flowApprovals.intro')}</p>
 
+      {elsewhere > 0 && (
+        <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+          <span>{t('pages.flowApprovals.elsewhere', { count: elsewhere })}</span>
+          <Button size="sm" variant="outline" onClick={() => setAllServers(true)}><Server className="h-4 w-4 mr-1" />{t('pages.flowApprovals.showAllServers')}</Button>
+        </div>
+      )}
+
       {pending.length === 0
-        ? <EmptyState icon={ShieldCheck} title={t('pages.flowApprovals.noneTitle')} description={t('pages.flowApprovals.noneDescription')} />
+        ? <EmptyState icon={ShieldCheck} title={t('pages.flowApprovals.noneTitle')} description={t(all ? 'pages.flowApprovals.noneDescription' : 'pages.flowApprovals.noneHereDescription')} />
         : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {pending.map((item) => (
-              <ApprovalCard key={item.id} item={item} busy={decide.isPending} onDecide={(decision) => decide.mutate({ id: item.id, decision })} />
+              <ApprovalCard key={item.id} item={item} server={serverLabel(item)} busy={decide.isPending} onDecide={(decision) => decide.mutate({ id: item.id, decision })} />
             ))}
           </div>
         )}
@@ -117,7 +138,7 @@ export default function FlowApprovals() {
         <div className="space-y-3">
           <h2 className="text-sm font-semibold text-muted-foreground">{t('pages.flowApprovals.recent')}</h2>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {recent.map((item) => <ApprovalCard key={item.id} item={item} busy={false} />)}
+            {recent.map((item) => <ApprovalCard key={item.id} item={item} server={serverLabel(item)} busy={false} />)}
           </div>
         </div>
       )}
