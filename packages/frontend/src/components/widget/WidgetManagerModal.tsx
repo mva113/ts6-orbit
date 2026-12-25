@@ -21,7 +21,6 @@ import { WidgetChannelPicker } from '@/components/widget/WidgetChannelPicker';
 import { WidgetPageSectionsEditor, faqDraft, type FaqDraft } from '@/components/widget/WidgetPageSectionsEditor';
 import { useAuthStore } from '@/stores/auth.store';
 import { copy } from '@/lib/copy';
-import { cn } from '@/lib/utils';
 import { errorReason } from '@/lib/ts-errors';
 import type { WidgetConfig, WidgetTheme, ServerConfig, WidgetDisplayMode, WidgetChannelVisibility } from '@ts6/common';
 import { WIDGET_PUBLIC_PATH_PATTERN, WIDGET_THEME_LABELS } from '@ts6/common';
@@ -71,7 +70,8 @@ export function WidgetManagerModal({ open, onOpenChange }: Props) {
   const [showChannelTree, setShowChannelTree] = useState(true);
   const [showClients, setShowClients] = useState(true);
   const [hideEmptyChannels, setHideEmptyChannels] = useState(false);
-  const [showBanners, setShowBanners] = useState(true);
+  const [showBanners, setShowBanners] = useState(false);
+  const [bannerChannels, setBannerChannels] = useState<number[]>([]);
   const [maxChannelDepth, setMaxChannelDepth] = useState(5);
   const [displayMode, setDisplayMode] = useState<WidgetDisplayMode>('simple');
   const [publicPath, setPublicPath] = useState('');
@@ -91,6 +91,9 @@ export function WidgetManagerModal({ open, onOpenChange }: Props) {
   const isAdmin = useAuthStore((s) => s.isAdmin());
   const pathValid = publicPath.trim() === '' || WIDGET_PUBLIC_PATH_PATTERN.test(publicPath.trim().toLowerCase());
 
+  // Channel ids belong to one virtual server: on another one they would pick other channels, also ones created later.
+  const clearPickedChannels = () => { setVisibleChannels([]); setBannerChannels([]); };
+
   const resetForm = () => {
     setName('');
     setServerConfigId(servers[0]?.id ?? 0);
@@ -99,7 +102,8 @@ export function WidgetManagerModal({ open, onOpenChange }: Props) {
     setShowChannelTree(true);
     setShowClients(true);
     setHideEmptyChannels(false);
-    setShowBanners(true);
+    setShowBanners(false);
+    setBannerChannels([]);
     setMaxChannelDepth(5);
     setDisplayMode('simple');
     setPublicPath('');
@@ -144,6 +148,7 @@ export function WidgetManagerModal({ open, onOpenChange }: Props) {
     setShowClients(w.showClients);
     setHideEmptyChannels(w.hideEmptyChannels ?? false);
     setShowBanners(w.showBanners);
+    setBannerChannels(w.bannerChannels ?? []);
     setMaxChannelDepth(w.maxChannelDepth);
     setDisplayMode(w.displayMode ?? 'simple');
     setPublicPath(w.publicPath ?? '');
@@ -177,6 +182,7 @@ export function WidgetManagerModal({ open, onOpenChange }: Props) {
       showClients,
       hideEmptyChannels,
       showBanners,
+      bannerChannels,
       maxChannelDepth,
       ...pageSettings(),
     }).then(() => setView('list'), () => { /* shown under the form */ });
@@ -186,7 +192,7 @@ export function WidgetManagerModal({ open, onOpenChange }: Props) {
     if (!editTarget || !name.trim()) return;
     await updateWidget.mutateAsync({
       id: editTarget.id,
-      data: { name: name.trim(), theme, showChannelTree, showClients, hideEmptyChannels, showBanners, maxChannelDepth, ...pageSettings() },
+      data: { name: name.trim(), theme, showChannelTree, showClients, hideEmptyChannels, showBanners, bannerChannels, maxChannelDepth, ...pageSettings() },
     }).then(() => setView('list'), () => { /* shown under the form */ });
   };
   const saveError = saveErrorText(view === 'create' ? createWidget.error : updateWidget.error, t);
@@ -240,7 +246,7 @@ export function WidgetManagerModal({ open, onOpenChange }: Props) {
               {widgets?.map((w) => (
                 <div key={w.id} className="border rounded-lg p-3 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <div className={cn('flex items-center gap-2', !w.enabled && 'opacity-50')}>
+                    <div className="flex items-center gap-2">
                       <span className="font-medium text-sm">{w.name}</span>
                       <Badge variant="outline" className="text-[10px]">
                         {WIDGET_THEME_LABELS[w.theme] || w.theme}
@@ -254,7 +260,7 @@ export function WidgetManagerModal({ open, onOpenChange }: Props) {
                     </div>
                     {!w.enabled && <Badge variant="secondary" className="text-[10px] shrink-0">{t('common.disabled')}</Badge>}
                   </div>
-                  <p className={cn('text-xs text-muted-foreground', !w.enabled && 'opacity-50')}>
+                  <p className="text-xs text-muted-foreground">
                     {t('components.widgetManager.serverLabel', { name: w.serverConfig?.name || `#${w.serverConfigId}`, vs: w.virtualServerId })}
                   </p>
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -299,7 +305,7 @@ export function WidgetManagerModal({ open, onOpenChange }: Props) {
                 <>
                   <div className="space-y-2">
                     <Label>{t('components.widgetManager.server')}</Label>
-                    <Select value={String(serverConfigId)} onValueChange={(v) => setServerConfigId(Number(v))}>
+                    <Select value={String(serverConfigId)} onValueChange={(v) => { setServerConfigId(Number(v)); clearPickedChannels(); }}>
                       <SelectTrigger><SelectValue placeholder={t('components.serverSelector.selectServer')} /></SelectTrigger>
                       <SelectContent>
                         {servers.map((s) => (
@@ -311,7 +317,7 @@ export function WidgetManagerModal({ open, onOpenChange }: Props) {
 
                   <div className="space-y-2">
                     <Label>{t('components.widgetManager.virtualServerId')}</Label>
-                    <Input type="number" min={1} value={virtualServerId} onChange={(e) => setVirtualServerId(Number(e.target.value))} />
+                    <Input type="number" min={1} value={virtualServerId} onChange={(e) => { setVirtualServerId(Number(e.target.value)); clearPickedChannels(); }} />
                   </div>
                 </>
               )}
@@ -420,6 +426,20 @@ export function WidgetManagerModal({ open, onOpenChange }: Props) {
                 </div>
                 <p className="text-xs text-muted-foreground">{t('components.widgetManager.showBannersHint')}</p>
               </div>
+
+              {showBanners && (
+                <div className="space-y-2">
+                  <Label>{t('components.widgetManager.bannerChannels')}</Label>
+                  <p className="text-xs text-muted-foreground">{t('components.widgetManager.bannerChannelsHint')}</p>
+                  <WidgetChannelPicker
+                    forBanners
+                    serverConfigId={view === 'edit' ? editTarget?.serverConfigId ?? 0 : serverConfigId}
+                    virtualServerId={view === 'edit' ? editTarget?.virtualServerId ?? 0 : virtualServerId}
+                    value={bannerChannels}
+                    onChange={setBannerChannels}
+                  />
+                </div>
+              )}
 
               {/* The public page always shows the whole tree. */}
               {displayMode === 'simple' && (
