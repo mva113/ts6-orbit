@@ -1,0 +1,81 @@
+name: Sync upstream
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: sync-upstream-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.UPSTREAM_SYNC_TOKEN }}
+
+      - name: Rebase fork onto upstream
+        id: sync
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream https://github.com/DomeNinchen/ts6-orbit.git
+          git fetch upstream main
+          git fetch origin main
+
+          origin_sha="$(git rev-parse refs/remotes/origin/main)"
+
+          # Replay the fork's own commit(s) on top of the latest upstream.
+          # This avoids creating a merge commit for every scheduled sync.
+          git rebase refs/remotes/upstream/main
+
+          # Push only if origin/main has not changed since it was fetched.
+          git push --force-with-lease="refs/heads/main:${origin_sha}" origin HEAD:main
+
+      - name: Clean up old workflow runs
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+          SYNC_OUTCOME: ${{ steps.sync.outcome }}
+        run: |
+          set -euo pipefail
+
+          workflow_runs="repos/${GITHUB_REPOSITORY}/actions/workflows/sync-upstream.yml/runs?per_page=100"
+          cutoff="$(date -u -d '14 days ago' +%s)"
+
+          if [ "${SYNC_OUTCOME}" = "success" ]; then
+            latest_success_id="${CURRENT_RUN_ID}"
+          else
+            latest_success_id="$(gh api --paginate "${workflow_runs}" --jq '.workflow_runs[] | select(.conclusion == "success") | .id' | head -n 1 || true)"
+          fi
+
+          while IFS=$'\t' read -r run_id conclusion created_at; do
+            [ -n "${run_id}" ] || continue
+
+            if [ "${conclusion}" = "success" ]; then
+              if [ "${run_id}" != "${latest_success_id}" ]; then
+                echo "Deleting older successful run ${run_id}"
+                gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}"
+              fi
+            elif [ "${conclusion}" != "null" ] && [ -n "${conclusion}" ]; then
+              created_epoch="$(date -u -d "${created_at}" +%s)"
+              if [ "${created_epoch}" -lt "${cutoff}" ]; then
+                echo "Deleting unsuccessful run older than 14 days: ${run_id} (${conclusion})"
+                gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}"
+              fi
+            fi
+          done < <(gh api --paginate "${workflow_runs}" --jq '.workflow_runs[] | [.id, (.conclusion // "null"), .created_at] | @tsv')
